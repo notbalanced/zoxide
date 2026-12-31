@@ -1,5 +1,5 @@
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 
@@ -23,29 +23,41 @@ impl Run for Query {
 }
 
 impl Query {
-    /// If the query is a single keyword that exactly matches a pin name, prints
-    /// the pinned directory and returns `true`. Pins are checked before the
-    /// database, so a pin always wins over fuzzy matches.
+    /// If the first keyword exactly matches a pin name and the rest (if any)
+    /// name a subdirectory of the pinned directory, prints that directory and
+    /// returns `true`. Pins are checked before the database, so a pin always
+    /// wins over fuzzy matches.
     fn query_pin(&self) -> Result<bool> {
         if self.interactive || self.list || self.all || self.score {
             return Ok(false);
         }
-        let [keyword] = self.keywords.as_slice() else {
+        let Some((name, subdirs)) = self.keywords.split_first() else {
             return Ok(false);
         };
 
         let Some(pins) = Self::load_pins() else {
             return Ok(false);
         };
-        let Some(path) = pins.get(keyword) else {
+        let Some(path) = pins.get(name) else {
             return Ok(false);
         };
-        if !Path::new(path).is_dir() {
+
+        let mut path = PathBuf::from(path);
+        for component in subdirs.iter().flat_map(|subdir| Path::new(subdir).components()) {
+            // Don't let `..` or absolute paths escape the pinned directory.
+            let Component::Normal(component) = component else {
+                return Ok(false);
+            };
+            path.push(component);
+        }
+        if !path.is_dir() {
             return Ok(false);
         }
 
-        // Already normalized by `zoxide pin`.
-        writeln!(io::stdout(), "{path}").pipe_exit("stdout")?;
+        // The pin is already normalized, but the subdirectories are as typed.
+        #[cfg(windows)]
+        let path = if subdirs.is_empty() { path } else { util::normalize_case(path) };
+        writeln!(io::stdout(), "{}", util::path_to_str(&path)?).pipe_exit("stdout")?;
         Ok(true)
     }
 

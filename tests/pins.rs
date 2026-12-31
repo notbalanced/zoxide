@@ -23,6 +23,36 @@ fn query_pin_only_matches_exact_names() {
     zoxide(root.path()).args(["query", "target"]).assert().success();
 }
 
+#[test]
+fn query_pin_subdirectories() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    for dir in ["repo/main/lib", "repo/mainv2/lib", "elsewhere/proj/docs"] {
+        fs::create_dir_all(root.join(dir)).unwrap();
+    }
+    zoxide(root).args(["pin", "proj", "repo"]).assert().success();
+    zoxide(root).args(["add", "repo/main/lib", "elsewhere/proj/docs"]).assert().success();
+
+    for (keywords, expected) in [
+        (&["proj", "main", "lib"][..], "repo/main/lib"),
+        (&["PROJ", "mainv2", "lib"], "repo/mainv2/lib"),
+        (&["proj", "mainv2/lib"], "repo/mainv2/lib"),
+        (&["proj", "mainv2"], "repo/mainv2"),
+        // Not a subdirectory of the pin, so this is a normal query.
+        (&["proj", "docs"], "elsewhere/proj/docs"),
+    ] {
+        let output = zoxide(root).arg("query").args(keywords).assert().success();
+        let stdout = String::from_utf8(output.get_output().stdout.clone()).unwrap();
+        let actual = Path::new(stdout.trim_end()).canonicalize().unwrap();
+        assert_eq!(actual, root.join(expected).canonicalize().unwrap(), "{keywords:?}");
+    }
+
+    // Can't escape the pinned directory.
+    zoxide(root).args(["query", "--pin", "proj", ".."]).assert().code(1);
+    let absolute = root.join("elsewhere");
+    zoxide(root).args(["query", "--pin", "proj"]).arg(absolute).assert().code(1);
+}
+
 #[cfg(unix)]
 #[test]
 fn bash_pin_wins_over_local_directory() {

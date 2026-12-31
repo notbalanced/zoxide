@@ -26,8 +26,11 @@ set edit:completion:arg-completer[zoxide] = {|@words|
             cand edit 'Edit the database'
             cand import 'Import entries from another application'
             cand init 'Generate shell configuration'
+            cand pin 'Pin a directory under a name, so that `z <name>` always jumps to it'
+            cand pins 'List all pinned directories'
             cand query 'Search for a directory in the database'
             cand remove 'Remove a directory from the database'
+            cand unpin 'Remove a pin'
         }
         &'zoxide;add'= {
             cand -s 'The rank to increment the entry if it exists or initialize it with if it doesn''t'
@@ -135,6 +138,19 @@ set edit:completion:arg-completer[zoxide] = {|@words|
             cand -V 'Print version'
             cand --version 'Print version'
         }
+        &'zoxide;pin'= {
+            cand -h 'Print help'
+            cand --help 'Print help'
+            cand -V 'Print version'
+            cand --version 'Print version'
+        }
+        &'zoxide;pins'= {
+            cand --names 'Only print the pin names'
+            cand -h 'Print help'
+            cand --help 'Print help'
+            cand -V 'Print version'
+            cand --version 'Print version'
+        }
         &'zoxide;query'= {
             cand --exclude 'Exclude the current directory'
             cand --base-dir 'Only search within this directory'
@@ -146,12 +162,19 @@ set edit:completion:arg-completer[zoxide] = {|@words|
             cand --list 'List all matching directories'
             cand -s 'Print score with results'
             cand --score 'Print score with results'
+            cand --pin 'Only match a pin with this exact name'
             cand -h 'Print help'
             cand --help 'Print help'
             cand -V 'Print version'
             cand --version 'Print version'
         }
         &'zoxide;remove'= {
+            cand -h 'Print help'
+            cand --help 'Print help'
+            cand -V 'Print version'
+            cand --version 'Print version'
+        }
+        &'zoxide;unpin'= {
             cand -h 'Print help'
             cand --help 'Print help'
             cand -V 'Print version'

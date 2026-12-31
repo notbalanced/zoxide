@@ -113,6 +113,16 @@ function global:__zoxide_z {
         __zoxide_cd $args[0] $false
     }
     elseif ($args.Length -eq 1 -and (Microsoft.PowerShell.Management\Test-Path -PathType Container -LiteralPath $args[0])) {
+        # Pins win over local directories. Use `./foo` or `foo/` for the latter.
+        if ("$($args[0])" -notmatch '[\\/:]|^\.\.?$') {
+            $result = __zoxide_bin query --pin "--" $args[0]
+            if ($LASTEXITCODE -eq 0) {
+                __zoxide_cd $result $true
+                return
+            }
+            # Not being a pin isn't an error.
+            $global:LASTEXITCODE = 0
+        }
         __zoxide_cd $args[0] $true
     }
     elseif ($args.Length -eq 1 -and (Microsoft.PowerShell.Management\Test-Path -PathType Container -Path $args[0] )) {
@@ -147,8 +157,34 @@ function global:__zoxide_zi {
 {%- match cmd %}
 {%- when Some with (cmd) %}
 
-Microsoft.PowerShell.Utility\Set-Alias -Name {{cmd}} -Value __zoxide_z -Option AllScope -Scope Global -Force
+# Wrapper around __zoxide_z with a named parameter, since argument completers can
+# only be attached to one.
+function global:__zoxide_z_cmd($__zoxide_keyword) {
+    if ($PSBoundParameters.ContainsKey('__zoxide_keyword')) {
+        __zoxide_z $__zoxide_keyword @args
+    }
+    else {
+        __zoxide_z @args
+    }
+}
+
+Microsoft.PowerShell.Utility\Set-Alias -Name {{cmd}} -Value __zoxide_z_cmd -Option AllScope -Scope Global -Force
 Microsoft.PowerShell.Utility\Set-Alias -Name {{cmd}}i -Value __zoxide_zi -Option AllScope -Scope Global -Force
+
+# Complete the first argument with pin names and directories.
+Microsoft.PowerShell.Core\Register-ArgumentCompleter -CommandName {{cmd}}, __zoxide_z_cmd -ParameterName __zoxide_keyword -ScriptBlock {
+    param($commandName, $parameterName, $wordToComplete)
+
+    $word = "$wordToComplete".Trim("'", '"')
+    foreach ($pin in @(__zoxide_bin pins --names)) {
+        if ($pin -and $pin.StartsWith($word, [System.StringComparison]::OrdinalIgnoreCase)) {
+            $text = if ($pin -match '^[\w.-]+$') { $pin } else { "'" + $pin.Replace("'", "''") + "'" }
+            [System.Management.Automation.CompletionResult]::new($text, $pin, 'ParameterValue', $pin)
+        }
+    }
+    [System.Management.Automation.CompletionCompleters]::CompleteFilename($wordToComplete) |
+        Microsoft.PowerShell.Core\Where-Object { $_.ResultType -eq 'ProviderContainer' }
+}
 
 {%- when None %}
 

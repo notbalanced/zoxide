@@ -11,7 +11,7 @@ module completions {
     --score(-s): string       # The rank to increment the entry if it exists or initialize it with if it doesn't
     --help(-h)                # Print help
     --version(-V)             # Print version
-    ...paths: path
+    ...paths: directory
   ]
 
   # Edit the database
@@ -110,14 +110,30 @@ module completions {
     shell: string@"nu-complete zoxide init shell"
   ]
 
+  # Pin a directory under a name, so that `z <name>` always jumps to it
+  export extern "zoxide pin" [
+    --help(-h)                # Print help
+    --version(-V)             # Print version
+    name: string              # The name to pin the directory under
+    path?: directory          # The directory to pin (defaults to the current directory)
+  ]
+
+  # List all pinned directories
+  export extern "zoxide pins" [
+    --names                   # Only print the pin names
+    --help(-h)                # Print help
+    --version(-V)             # Print version
+  ]
+
   # Search for a directory in the database
   export extern "zoxide query" [
     --all(-a)                 # Show unavailable directories
     --interactive(-i)         # Use interactive selection
     --list(-l)                # List all matching directories
     --score(-s)               # Print score with results
-    --exclude: path           # Exclude the current directory
-    --base-dir: path          # Only search within this directory
+    --exclude: directory      # Exclude the current directory
+    --base-dir: directory     # Only search within this directory
+    --pin                     # Only match a pin with this exact name
     --help(-h)                # Print help
     --version(-V)             # Print version
     ...keywords: string
@@ -127,7 +143,14 @@ module completions {
   export extern "zoxide remove" [
     --help(-h)                # Print help
     --version(-V)             # Print version
-    ...paths: path
+    ...paths: directory
+  ]
+
+  # Remove a pin
+  export extern "zoxide unpin" [
+    --help(-h)                # Print help
+    --version(-V)             # Print version
+    name: string              # The name of the pin to remove
   ]
 
 }

@@ -114,12 +114,18 @@ __zoxide_z_prefix='z#'
 # Jump to a directory using only keywords.
 function __zoxide_z() {
     __zoxide_doctor
+    \builtin local pin
 
     # shellcheck disable=SC2199
     if [[ $# -eq 0 ]]; then
         __zoxide_cd ~
     elif [[ $# -eq 1 && $1 == '-' ]]; then
         __zoxide_cd "${OLDPWD}"
+    # Pins win over local directories. Use `./foo` or `foo/` for the latter.
+    elif [[ $# -eq 1 && $1 != */* && $1 != '.' && $1 != '..' ]] &&
+        (\builtin cd -- "$1") &>/dev/null &&
+        pin="$(\command zoxide query --pin -- "$1")"; then
+        __zoxide_cd "${pin}"
     elif [[ $# -eq 1 ]] && (\builtin cd -- "$1") &>/dev/null; then
         __zoxide_cd "$1"
     elif [[ $# -eq 2 && $1 == '--' ]]; then
@@ -179,11 +185,29 @@ if [[ ${BASH_VERSINFO[0]:-0} -eq 4 && ${BASH_VERSINFO[1]:-0} -ge 4 || ${BASH_VER
         # Only show completions when the cursor is at the end of the line.
         [[ {{ "${#COMP_WORDS[@]}" }} -eq $((COMP_CWORD + 1)) ]] || return
 
-        # If there is only one argument, use `cd` completions.
+        # If there is only one argument, use `cd` completions and pin names.
         if [[ {{ "${#COMP_WORDS[@]}" }} -eq 2 ]]; then
             \builtin mapfile -t COMPREPLY < <(
                 \builtin compgen -A directory -- "${COMP_WORDS[-1]}" || \builtin true
             )
+            \builtin local pin pins
+            pins=()
+            # shellcheck disable=SC2312
+            while IFS= \builtin read -r pin; do
+                if [[ ${pin,,} == "${COMP_WORDS[-1],,}"* ]]; then
+                    pins+=("${pin}")
+                fi
+            done < <(\command zoxide pins --names 2>/dev/null || \builtin true)
+
+            # If a pin is the only match, don't treat it as a filename. Otherwise,
+            # a slash is appended when there is a local directory with that name.
+            if [[ {{ "${#pins[@]}" }} -eq 1 && {{ "${#COMPREPLY[@]}" }} -le 1 && ${COMPREPLY[0]:-${pins[0]}} == "${pins[0]}" ]]; then
+                compopt +o filenames
+                \builtin printf -v pin '%q' "${pins[0]}"
+                COMPREPLY=("${pin}")
+            else
+                COMPREPLY+=("${pins[@]}")
+            fi
         # If there is a space after the last word, use interactive selection.
         elif [[ -z ${COMP_WORDS[-1]} ]]; then
             # shellcheck disable=SC2312

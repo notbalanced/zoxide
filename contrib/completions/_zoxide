@@ -181,6 +181,25 @@ _arguments "${_arguments_options[@]}" : \
 ':shell:(bash elvish fish nushell posix powershell tcsh xonsh zsh)' \
 && ret=0
 ;;
+(pin)
+_arguments "${_arguments_options[@]}" : \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+':name -- The name to pin the directory under:_default' \
+'::path -- The directory to pin (defaults to the current directory):_files -/' \
+&& ret=0
+;;
+(pins)
+_arguments "${_arguments_options[@]}" : \
+'--names[Only print the pin names]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+&& ret=0
+;;
 (query)
 _arguments "${_arguments_options[@]}" : \
 '--exclude=[Exclude the current directory]:path:_files -/' \
@@ -193,6 +212,7 @@ _arguments "${_arguments_options[@]}" : \
 '(-i --interactive)--list[List all matching directories]' \
 '-s[Print score with results]' \
 '--score[Print score with results]' \
+'(-i --interactive -l --list -a --all -s --score)--pin[Only match a pin with this exact name]' \
 '-h[Print help]' \
 '--help[Print help]' \
 '-V[Print version]' \
@@ -209,6 +229,15 @@ _arguments "${_arguments_options[@]}" : \
 '*::paths:_files -/' \
 && ret=0
 ;;
+(unpin)
+_arguments "${_arguments_options[@]}" : \
+'-h[Print help]' \
+'--help[Print help]' \
+'-V[Print version]' \
+'--version[Print version]' \
+':name -- The name of the pin to remove:_default' \
+&& ret=0
+;;
         esac
     ;;
 esac
@@ -221,8 +250,11 @@ _zoxide_commands() {
 'edit:Edit the database' \
 'import:Import entries from another application' \
 'init:Generate shell configuration' \
+'pin:Pin a directory under a name, so that \`z <name>\` always jumps to it' \
+'pins:List all pinned directories' \
 'query:Search for a directory in the database' \
 'remove:Remove a directory from the database' \
+'unpin:Remove a pin' \
     )
     _describe -t commands 'zoxide commands' commands "$@"
 }
@@ -308,6 +340,16 @@ _zoxide__subcmd__init_commands() {
     local commands; commands=()
     _describe -t commands 'zoxide init commands' commands "$@"
 }
+(( $+functions[_zoxide__subcmd__pin_commands] )) ||
+_zoxide__subcmd__pin_commands() {
+    local commands; commands=()
+    _describe -t commands 'zoxide pin commands' commands "$@"
+}
+(( $+functions[_zoxide__subcmd__pins_commands] )) ||
+_zoxide__subcmd__pins_commands() {
+    local commands; commands=()
+    _describe -t commands 'zoxide pins commands' commands "$@"
+}
 (( $+functions[_zoxide__subcmd__query_commands] )) ||
 _zoxide__subcmd__query_commands() {
     local commands; commands=()
@@ -317,6 +359,11 @@ _zoxide__subcmd__query_commands() {
 _zoxide__subcmd__remove_commands() {
     local commands; commands=()
     _describe -t commands 'zoxide remove commands' commands "$@"
+}
+(( $+functions[_zoxide__subcmd__unpin_commands] )) ||
+_zoxide__subcmd__unpin_commands() {
+    local commands; commands=()
+    _describe -t commands 'zoxide unpin commands' commands "$@"
 }
 
 if [ "$funcstack[1]" = "_zoxide" ]; then

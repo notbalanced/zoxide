@@ -45,8 +45,11 @@ pub enum Cmd {
     Edit(Edit),
     Import(Import),
     Init(Init),
+    Pin(Pin),
+    Pins(PinList),
     Query(Query),
     Remove(Remove),
+    Unpin(Unpin),
 }
 
 /// Add a new directory or increment its rank
@@ -197,6 +200,10 @@ pub struct Query {
     /// Only search within this directory
     #[clap(long, value_hint = ValueHint::DirPath, value_name = "path")]
     pub base_dir: Option<String>,
+
+    /// Only match a pin with this exact name
+    #[clap(long, conflicts_with_all = ["interactive", "list", "all", "score"])]
+    pub pin: bool,
 }
 
 /// Remove a directory from the database
@@ -208,4 +215,42 @@ pub struct Query {
 pub struct Remove {
     #[clap(value_hint = ValueHint::DirPath)]
     pub paths: Vec<String>,
+}
+
+/// Pin a directory under a name, so that `z <name>` always jumps to it
+#[derive(Debug, Parser)]
+#[clap(
+    author,
+    help_template = HelpTemplate,
+)]
+pub struct Pin {
+    /// The name to pin the directory under
+    pub name: String,
+
+    /// The directory to pin (defaults to the current directory)
+    #[clap(value_hint = ValueHint::DirPath)]
+    pub path: Option<PathBuf>,
+}
+
+/// List all pinned directories
+#[derive(Debug, Parser)]
+#[clap(
+    author,
+    help_template = HelpTemplate,
+)]
+pub struct PinList {
+    /// Only print the pin names
+    #[clap(long)]
+    pub names: bool,
+}
+
+/// Remove a pin
+#[derive(Debug, Parser)]
+#[clap(
+    author,
+    help_template = HelpTemplate,
+)]
+pub struct Unpin {
+    /// The name of the pin to remove
+    pub name: String,
 }

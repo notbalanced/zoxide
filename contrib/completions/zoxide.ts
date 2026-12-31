@@ -295,6 +295,48 @@ const completion: Fig.Spec = {
       },
     },
     {
+      name: "pin",
+      description: "Pin a directory under a name, so that `z <name>` always jumps to it",
+      options: [
+        {
+          name: ["-h", "--help"],
+          description: "Print help",
+        },
+        {
+          name: ["-V", "--version"],
+          description: "Print version",
+        },
+      ],
+      args: [
+        {
+          name: "name",
+        },
+        {
+          name: "path",
+          isOptional: true,
+          template: "folders",
+        },
+      ]
+    },
+    {
+      name: "pins",
+      description: "List all pinned directories",
+      options: [
+        {
+          name: "--names",
+          description: "Only print the pin names",
+        },
+        {
+          name: ["-h", "--help"],
+          description: "Print help",
+        },
+        {
+          name: ["-V", "--version"],
+          description: "Print version",
+        },
+      ],
+    },
+    {
       name: "query",
       description: "Search for a directory in the database",
       options: [
@@ -343,6 +385,20 @@ const completion: Fig.Spec = {
           description: "Print score with results",
         },
         {
+          name: "--pin",
+          description: "Only match a pin with this exact name",
+          exclusiveOn: [
+            "-i",
+            "--interactive",
+            "-l",
+            "--list",
+            "-a",
+            "--all",
+            "-s",
+            "--score",
+          ],
+        },
+        {
           name: ["-h", "--help"],
           description: "Print help",
         },
@@ -375,6 +431,23 @@ const completion: Fig.Spec = {
         isVariadic: true,
         isOptional: true,
         template: "folders",
+      },
+    },
+    {
+      name: "unpin",
+      description: "Remove a pin",
+      options: [
+        {
+          name: ["-h", "--help"],
+          description: "Print help",
+        },
+        {
+          name: ["-V", "--version"],
+          description: "Print version",
+        },
+      ],
+      args: {
+        name: "name",
       },
     },
   ],

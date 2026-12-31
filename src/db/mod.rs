@@ -11,7 +11,7 @@ use bincode::Options;
 use glob::Pattern;
 
 pub use crate::db::dir::{Dir, Epoch, Rank};
-pub use crate::db::stream::{StreamOptions, stream};
+pub use crate::db::stream::{StreamOptions, matches_keywords, stream};
 use crate::{config, util};
 
 /// Width of the timestamp and rank columns.
@@ -93,6 +93,9 @@ pub fn with_config<R>(
         None => Database { path, dirs: Vec::new(), dirty: false, exclude_dirs },
     };
 
+    #[cfg(windows)]
+    db.merge_case_duplicates();
+
     let value = f(&mut db)?;
     db.save()?;
     Ok(value)
@@ -138,9 +141,14 @@ impl<'a> Database<'a> {
             bail!("not a directory: {}", path.as_ref());
         }
 
-        match self.dirs.iter().position(|dir| dir.path == path.as_ref()) {
+        match self.dirs.iter().position(|dir| util::paths_equal(&dir.path, path.as_ref())) {
             Some(idx) => {
+                let new_path: String = path.into();
                 let dir = &mut self.dirs[idx];
+                if cfg!(windows) {
+                    // Keep the (normalized) spelling of the newest path.
+                    dir.path = Cow::Owned(new_path);
+                }
                 dir.rank = (dir.rank + by).max(0.0);
                 self.dirty = true;
             }
@@ -178,9 +186,14 @@ impl<'a> Database<'a> {
             bail!("not a directory: {}", path.as_ref());
         }
 
-        match self.dirs.iter().position(|dir| dir.path == path.as_ref()) {
+        match self.dirs.iter().position(|dir| util::paths_equal(&dir.path, path.as_ref())) {
             Some(idx) => {
+                let new_path: String = path.into();
                 let dir = &mut self.dirs[idx];
+                if cfg!(windows) {
+                    // Keep the (normalized) spelling of the newest path.
+                    dir.path = Cow::Owned(new_path);
+                }
                 dir.rank = (dir.rank + by).max(0.0);
                 dir.last_accessed = now;
                 self.dirty = true;
@@ -193,12 +206,52 @@ impl<'a> Database<'a> {
     /// Removes the directory with `path` from the store. This does not preserve
     /// ordering.
     pub fn remove(&mut self, path: impl AsRef<str>) -> bool {
-        match self.dirs.iter().position(|dir| dir.path == path.as_ref()) {
+        match self.dirs.iter().position(|dir| util::paths_equal(&dir.path, path.as_ref())) {
             Some(idx) => {
                 self.swap_remove(idx);
                 true
             }
             None => false,
+        }
+    }
+
+    /// Windows paths are case-insensitive: merge entries that differ only by
+    /// case (and uppercase lowercase drive letters). Keeps the spelling of the
+    /// most recently accessed entry.
+    #[cfg(any(windows, test))]
+    fn merge_case_duplicates(&mut self) {
+        use std::collections::HashMap;
+
+        let mut seen: HashMap<String, usize> = HashMap::with_capacity(self.dirs.len());
+        let mut idx = 0;
+        while idx < self.dirs.len() {
+            // Uppercase a lowercase drive letter.
+            let fixed = {
+                let p = &self.dirs[idx].path;
+                let b = p.as_bytes();
+                (b.len() >= 2 && b[1] == b':' && b[0].is_ascii_lowercase())
+                    .then(|| format!("{}{}", (b[0] as char).to_ascii_uppercase(), &p[1..]))
+            };
+            if let Some(fixed) = fixed {
+                self.dirs[idx].path = Cow::Owned(fixed);
+                self.dirty = true;
+            }
+
+            let key = util::to_lowercase(&self.dirs[idx].path);
+            if let Some(&first) = seen.get(&key) {
+                // `swap_remove` pulls an unvisited entry into `idx`, so don't advance.
+                let dup = self.dirs.swap_remove(idx);
+                let keep = &mut self.dirs[first];
+                keep.rank += dup.rank;
+                if dup.last_accessed > keep.last_accessed {
+                    keep.last_accessed = dup.last_accessed;
+                    keep.path = dup.path;
+                }
+                self.dirty = true;
+                continue;
+            }
+            seen.insert(key, idx);
+            idx += 1;
         }
     }
 
@@ -389,6 +442,28 @@ mod tests {
             Ok(())
         })
         .unwrap();
+    }
+
+    #[test]
+    fn merges_case_duplicates() {
+        let mut db = Database {
+            path: PathBuf::new(),
+            dirs: vec![
+                Dir { path: Cow::Borrowed(r"c:\Temp"), rank: 2.0, last_accessed: 946684800 },
+                Dir { path: Cow::Borrowed(r"C:\temp"), rank: 3.0, last_accessed: 946684900 },
+                Dir { path: Cow::Borrowed(r"C:\other"), rank: 1.0, last_accessed: 946684800 },
+            ],
+            dirty: false,
+            exclude_dirs: Vec::new(),
+        };
+        db.merge_case_duplicates();
+
+        assert!(db.dirty());
+        assert_eq!(db.dirs().len(), 2);
+        let temp = db.dirs().iter().find(|d| d.path.eq_ignore_ascii_case(r"c:\temp")).unwrap();
+        assert_eq!(temp.path, r"C:\temp");
+        assert_eq!(temp.rank, 5.0);
+        assert_eq!(temp.last_accessed, 946684900);
     }
 
     #[test]

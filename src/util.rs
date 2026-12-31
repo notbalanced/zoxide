@@ -1,4 +1,5 @@
 use std::ffi::OsStr;
+use std::fmt::Display;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -122,8 +123,17 @@ pub struct FzfChild(Child);
 
 impl FzfChild {
     pub fn write(&mut self, dir: &Dir, now: Epoch) -> Result<Option<String>> {
+        self.write_line(dir.display().with_score(now).with_separator('\t'))
+    }
+
+    /// Writes a pin, showing its name in place of the score.
+    pub fn write_pin(&mut self, name: &str, path: &str) -> Result<Option<String>> {
+        self.write_line(format_args!("{name:>6}\t{path}"))
+    }
+
+    fn write_line(&mut self, line: impl Display) -> Result<Option<String>> {
         let handle = self.0.stdin.as_mut().unwrap();
-        match write!(handle, "{}\0", dir.display().with_score(now).with_separator('\t')) {
+        match write!(handle, "{line}\0") {
             Ok(()) => Ok(None),
             Err(e) if e.kind() == io::ErrorKind::BrokenPipe => self.wait().map(Some),
             Err(e) => Err(e).context("could not write to fzf"),
@@ -265,6 +275,7 @@ pub fn path_to_str(path: &impl AsRef<Path>) -> Result<&str> {
     path.to_str().with_context(|| format!("invalid unicode in path: {}", path.display()))
 }
 
+/// Uppercases a lowercase drive letter (`c:\foo` -> `C:\foo`).
 #[cfg(windows)]
 fn upper_drive(path: PathBuf) -> PathBuf {
     use std::ffi::OsString;
@@ -281,11 +292,12 @@ fn upper_drive(path: PathBuf) -> PathBuf {
     }
     path
 }
+
 /// Uppercases the drive letter and fixes each component to its on-disk
-/// casing. Doesn't resolve symlinks. On any failure (e.g. the path doesn't
-/// exist), returns the path with just the drive letter fixed.
+/// casing, without resolving symlinks or junctions. On any failure (e.g. the
+/// path doesn't exist), returns the path with just the drive letter fixed.
 #[cfg(windows)]
-fn normalize_case(path: PathBuf) -> PathBuf {
+pub fn normalize_case(path: PathBuf) -> PathBuf {
     use std::ffi::OsString;
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
 
@@ -299,9 +311,8 @@ fn normalize_case(path: PathBuf) -> PathBuf {
     let mut buf = vec![0u16; 512];
     loop {
         // SAFETY: `wide` is NUL-terminated and `buf` is valid for `buf.len()` u16s.
-        let len = unsafe {
-            GetLongPathNameW(wide.as_ptr(), buf.as_mut_ptr(), buf.len() as u32)
-        } as usize;
+        let len =
+            unsafe { GetLongPathNameW(wide.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) } as usize;
 
         if len == 0 {
             return path;
@@ -313,6 +324,15 @@ fn normalize_case(path: PathBuf) -> PathBuf {
         buf.truncate(len);
         return upper_drive(PathBuf::from(OsString::from_wide(&buf)));
     }
+}
+
+/// String wrapper around [`normalize_case`]. Returns the input on failure.
+#[cfg(windows)]
+pub fn normalize_case_str(path: &str) -> String {
+    normalize_case(PathBuf::from(path))
+        .into_os_string()
+        .into_string()
+        .unwrap_or_else(|_| path.to_string())
 }
 
 /// Returns the absolute version of a path. Like
@@ -433,6 +453,15 @@ pub fn to_lowercase(s: impl AsRef<str>) -> String {
     if s.is_ascii() { s.to_ascii_lowercase() } else { s.to_lowercase() }
 }
 
+/// Compares two paths for equality. Case-insensitive on Windows.
+pub fn paths_equal(a: &str, b: &str) -> bool {
+    if !cfg!(windows) {
+        return a == b;
+    }
+    a.eq_ignore_ascii_case(b)
+        || (!(a.is_ascii() && b.is_ascii()) && to_lowercase(a) == to_lowercase(b))
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use std::os::unix::fs::PermissionsExt;
@@ -473,5 +502,17 @@ mod windows_tests {
         let shouty = dir.path().join("MIXEDCASE");
         let got = resolve_path(&shouty).unwrap();
         assert_eq!(got.file_name().unwrap(), "MixedCase");
+    }
+}
+
+#[cfg(test)]
+mod path_tests {
+    use super::*;
+
+    #[test]
+    fn paths_equal_matches_platform_rules() {
+        assert!(paths_equal("/foo/bar", "/foo/bar"));
+        assert!(!paths_equal("/foo/bar", "/foo/baz"));
+        assert_eq!(paths_equal("/foo/Bar", "/foo/bar"), cfg!(windows));
     }
 }

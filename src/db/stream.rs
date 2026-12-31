@@ -81,32 +81,38 @@ impl Stream<'_, '_> {
     }
 
     fn filter_by_keywords(&self, path: &str) -> bool {
-        let (keywords_last, keywords) = match self.options.keywords.split_last() {
-            Some(split) => split,
-            None => return true,
-        };
+        matches_keywords(path, &self.options.keywords)
+    }
+}
 
-        let path = util::to_lowercase(path);
-        let mut path = path.as_str();
-        match path.rfind(keywords_last) {
-            Some(idx) => {
-                if path[idx + keywords_last.len()..].contains(path::is_separator) {
-                    return false;
-                }
-                path = &path[..idx];
+/// Whether `path` contains all keywords in order, with the last one matching
+/// the last component. The keywords must be lowercase.
+pub fn matches_keywords(path: &str, keywords: &[String]) -> bool {
+    let (keywords_last, keywords) = match keywords.split_last() {
+        Some(split) => split,
+        None => return true,
+    };
+
+    let path = util::to_lowercase(path);
+    let mut path = path.as_str();
+    match path.rfind(keywords_last) {
+        Some(idx) => {
+            if path[idx + keywords_last.len()..].contains(path::is_separator) {
+                return false;
             }
+            path = &path[..idx];
+        }
+        None => return false,
+    }
+
+    for keyword in keywords.iter().rev() {
+        match path.rfind(keyword) {
+            Some(idx) => path = &path[..idx],
             None => return false,
         }
-
-        for keyword in keywords.iter().rev() {
-            match path.rfind(keyword) {
-                Some(idx) => path = &path[..idx],
-                None => return false,
-            }
-        }
-
-        true
     }
+
+    true
 }
 
 pub struct StreamOptions {

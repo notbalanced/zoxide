@@ -294,36 +294,56 @@ fn upper_drive(path: PathBuf) -> PathBuf {
 }
 
 /// Uppercases the drive letter and fixes each component to its on-disk
-/// casing, without resolving symlinks or junctions. On any failure (e.g. the
-/// path doesn't exist), returns the path with just the drive letter fixed.
+/// casing, without resolving symlinks or junctions. Components that can't be
+/// looked up (e.g. because they don't exist) are left as they are.
 #[cfg(windows)]
 pub fn normalize_case(path: PathBuf) -> PathBuf {
+    let path = upper_drive(path);
+    let mut result = PathBuf::with_capacity(path.as_os_str().len());
+    for component in path.components() {
+        match component {
+            Component::Normal(name) => match on_disk_name(&result.join(name)) {
+                Some(name) => result.push(name),
+                None => result.push(name),
+            },
+            _ => result.push(component),
+        }
+    }
+    result
+}
+
+/// Returns the last component of a path as it's spelled on disk.
+///
+/// `GetLongPathNameW` isn't enough for this: it can return components that
+/// aren't valid 8.3 names (e.g. longer than 8 characters) as they were typed.
+#[cfg(windows)]
+fn on_disk_name(path: &Path) -> Option<std::ffi::OsString> {
     use std::ffi::OsString;
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
 
-    use windows_sys::Win32::Storage::FileSystem::GetLongPathNameW;
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::Storage::FileSystem::{FindClose, FindFirstFileW, WIN32_FIND_DATAW};
 
-    let path = upper_drive(path);
-
-    let mut wide: Vec<u16> = path.as_os_str().encode_wide().collect();
+    let mut wide: Vec<u16> = path.file_name()?.encode_wide().collect();
+    // These are wildcards, and could match a different directory.
+    if wide.iter().any(|&c| b"*?<>\"".iter().any(|&w| c == u16::from(w))) {
+        return None;
+    }
+    wide.clear();
+    wide.extend(path.as_os_str().encode_wide());
     wide.push(0);
 
-    let mut buf = vec![0u16; 512];
-    loop {
-        // SAFETY: `wide` is NUL-terminated and `buf` is valid for `buf.len()` u16s.
-        let len =
-            unsafe { GetLongPathNameW(wide.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) } as usize;
-
-        if len == 0 {
-            return path;
-        }
-        if len > buf.len() {
-            buf.resize(len, 0);
-            continue;
-        }
-        buf.truncate(len);
-        return upper_drive(PathBuf::from(OsString::from_wide(&buf)));
+    let mut data = WIN32_FIND_DATAW::default();
+    // SAFETY: `wide` is NUL-terminated and `data` is valid for writes.
+    let handle = unsafe { FindFirstFileW(wide.as_ptr(), &mut data) };
+    if handle == INVALID_HANDLE_VALUE {
+        return None;
     }
+    // SAFETY: `handle` was returned by a successful `FindFirstFileW`.
+    unsafe { FindClose(handle) };
+
+    let len = data.cFileName.iter().position(|&c| c == 0)?;
+    Some(OsString::from_wide(&data.cFileName[..len]))
 }
 
 /// String wrapper around [`normalize_case`]. Returns the input on failure.
@@ -496,12 +516,22 @@ mod windows_tests {
     #[test]
     fn component_case_matches_disk() {
         let dir = tempfile::tempdir().unwrap();
-        let real = dir.path().join("MixedCase");
-        fs::create_dir(&real).unwrap();
+        // Names over 8 characters aren't valid 8.3 names, which some Windows
+        // APIs treat differently.
+        fs::create_dir_all(dir.path().join("Short").join("MixedCaseLong").join("Leaf")).unwrap();
 
-        let shouty = dir.path().join("MIXEDCASE");
+        let shouty = dir.path().join("SHORT").join("mixedcaselong").join("LEAF");
         let got = resolve_path(&shouty).unwrap();
-        assert_eq!(got.file_name().unwrap(), "MixedCase");
+        assert!(got.ends_with(Path::new("Short").join("MixedCaseLong").join("Leaf")), "{got:?}");
+    }
+
+    #[test]
+    fn missing_components_are_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("MixedCaseLong")).unwrap();
+
+        let got = resolve_path(dir.path().join("MIXEDCASELONG").join("Not Here")).unwrap();
+        assert!(got.ends_with(Path::new("MixedCaseLong").join("Not Here")), "{got:?}");
     }
 }
 

@@ -112,6 +112,11 @@ function global:__zoxide_z {
     elseif ($args.Length -eq 1 -and ($args[0] -eq '-' -or $args[0] -eq '+')) {
         __zoxide_cd $args[0] $false
     }
+    # `...` goes up 2 levels, `....` goes up 3, and so on. This has to come before
+    # Test-Path, since Windows ignores trailing dots in paths.
+    elseif ($args.Length -eq 1 -and $args[0] -match '^\.{3,}$') {
+        __zoxide_cd ('..' + '/..' * ("$($args[0])".Length - 2)) $true
+    }
     elseif ($args.Length -eq 1 -and (Microsoft.PowerShell.Management\Test-Path -PathType Container -LiteralPath $args[0])) {
         # Pins win over local directories. Use `./foo` or `foo/` for the latter.
         if ("$($args[0])" -notmatch '[\\/:]|^\.\.?$') {

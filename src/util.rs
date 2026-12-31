@@ -265,6 +265,56 @@ pub fn path_to_str(path: &impl AsRef<Path>) -> Result<&str> {
     path.to_str().with_context(|| format!("invalid unicode in path: {}", path.display()))
 }
 
+#[cfg(windows)]
+fn upper_drive(path: PathBuf) -> PathBuf {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+
+    let mut wide: Vec<u16> = path.as_os_str().encode_wide().collect();
+    if wide.len() >= 2 && wide[1] == u16::from(b':') {
+        if let Ok(c) = u8::try_from(wide[0]) {
+            if c.is_ascii_lowercase() {
+                wide[0] = u16::from(c.to_ascii_uppercase());
+                return PathBuf::from(OsString::from_wide(&wide));
+            }
+        }
+    }
+    path
+}
+/// Uppercases the drive letter and fixes each component to its on-disk
+/// casing. Doesn't resolve symlinks. On any failure (e.g. the path doesn't
+/// exist), returns the path with just the drive letter fixed.
+#[cfg(windows)]
+fn normalize_case(path: PathBuf) -> PathBuf {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+
+    use windows_sys::Win32::Storage::FileSystem::GetLongPathNameW;
+
+    let path = upper_drive(path);
+
+    let mut wide: Vec<u16> = path.as_os_str().encode_wide().collect();
+    wide.push(0);
+
+    let mut buf = vec![0u16; 512];
+    loop {
+        // SAFETY: `wide` is NUL-terminated and `buf` is valid for `buf.len()` u16s.
+        let len = unsafe {
+            GetLongPathNameW(wide.as_ptr(), buf.as_mut_ptr(), buf.len() as u32)
+        } as usize;
+
+        if len == 0 {
+            return path;
+        }
+        if len > buf.len() {
+            buf.resize(len, 0);
+            continue;
+        }
+        buf.truncate(len);
+        return upper_drive(PathBuf::from(OsString::from_wide(&buf)));
+    }
+}
+
 /// Returns the absolute version of a path. Like
 /// [`std::path::Path::canonicalize`], but doesn't resolve symlinks.
 pub fn resolve_path(path: impl AsRef<Path>) -> Result<PathBuf> {
@@ -371,7 +421,10 @@ pub fn resolve_path(path: impl AsRef<Path>) -> Result<PathBuf> {
         }
     }
 
-    Ok(stack.iter().collect())
+    let resolved: PathBuf = stack.iter().collect();
+    #[cfg(windows)]
+    let resolved = normalize_case(resolved);
+    Ok(resolved)
 }
 
 /// Convert a string to lowercase, with a fast path for ASCII strings.
@@ -398,5 +451,27 @@ mod tests {
         assert_eq!(fs::read_to_string(&path).unwrap(), "new");
         let mode = fs::metadata(&path).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    #[test]
+    fn drive_letter_is_uppercased() {
+        let p = resolve_path(r"c:\").unwrap();
+        assert_eq!(p, PathBuf::from(r"C:\"));
+    }
+
+    #[test]
+    fn component_case_matches_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("MixedCase");
+        fs::create_dir(&real).unwrap();
+
+        let shouty = dir.path().join("MIXEDCASE");
+        let got = resolve_path(&shouty).unwrap();
+        assert_eq!(got.file_name().unwrap(), "MixedCase");
     }
 }

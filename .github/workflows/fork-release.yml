@@ -1,0 +1,63 @@
+# Builds and publishes this fork's binaries. Triggered by `fork-v*` tags, since
+# `v*.*.*` tags trigger upstream's crates.io publishing in cd.yml.
+name: fork-release
+on:
+  push:
+    tags: ["fork-v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            exe: zoxide.exe
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            exe: zoxide
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: rustup update stable && rustup default stable
+      - name: Test
+        run: cargo test --locked
+      - name: Build
+        run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Package
+        run: |
+          name="zoxide-${GITHUB_REF_NAME}-${{ matrix.target }}"
+          cp "target/${{ matrix.target }}/release/${{ matrix.exe }}" .
+          if [ "$RUNNER_OS" = Windows ]; then
+            7z a "$name.zip" "${{ matrix.exe }}" LICENSE
+          else
+            tar czf "$name.tar.gz" "${{ matrix.exe }}" LICENSE
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.target }}
+          path: zoxide-fork-*
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Download binaries
+        run: gh run download "$GITHUB_RUN_ID" --dir dist
+      - name: Create release
+        run: gh release create "$GITHUB_REF_NAME" dist/*/* --title "$GITHUB_REF_NAME" --notes "Fork build of zoxide with pins."
